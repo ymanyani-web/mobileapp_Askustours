@@ -59,8 +59,8 @@ function chauffeur_admin_update(string $id,int $revision,string $to,array $propo
  if($to==='proposal_sent'){
   $price=(string)($proposal['amount']??'');if(!preg_match('/^[0-9]{1,7}(\.[0-9]{1,2})?$/D',$price))throw new DomainException('Introduce un precio válido en EUR.');$minor=(int)round((float)$price*100);$terms=trim((string)($proposal['terms']??''));$days=(int)($proposal['validDays']??0);
   if($minor<1||$minor>100000000||$terms===''||mb_strlen($terms)>5000||$days<1||$days>30)throw new DomainException('Completa el precio, condiciones y vigencia (1–30 días).');
-  $cancelHours=(int)($proposal['cancellationAdvanceHours']??48);if(!in_array($cancelHours,[6,12,24,48],true))throw new DomainException('Elige cancelación con 6, 12, 24 o 48 horas de antelación.');
-  $advance=(int)($proposal['paymentAdvanceDays']??2);$expiry=chauffeur_proposal_expiry($p['request']['departure'],$days,$advance);
+  $cancelHours=filter_var($proposal['cancellationAdvanceHours']??48,FILTER_VALIDATE_INT);if(!in_array($cancelHours,[6,12,24,48],true))throw new DomainException('Elige cancelación con 6, 12, 24 o 48 horas de antelación.');
+  $advance=filter_var($proposal['paymentAdvanceDays']??2,FILTER_VALIDATE_INT);if($advance===false)throw new DomainException('Indica una antelación de pago válida.');$expiry=chauffeur_proposal_expiry($p['request']['departure'],$days,$advance);
   $p['proposal']=['cancellationAdvanceHours'=>$cancelHours,'paymentAdvanceDays'=>$advance,'amountMinor'=>$minor,'currency'=>'EUR','terms'=>$terms,'expiresAt'=>gmdate('c',$expiry),'version'=>(int)($p['proposal']['version']??0)+1,'sentAt'=>gmdate('c')];unset($p['acceptance']);
  }
  if($to==='confirmed'){
