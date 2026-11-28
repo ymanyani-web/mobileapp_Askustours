@@ -26,8 +26,8 @@ function planning_basket_plan(mixed $raw):array {
 function save_planning_basket(array $user,string $id,array $body):never {
     if($user['role']!=='customer')fail(403,'FORBIDDEN','Customer account required.');
     if(!planning_basket_ready())fail(503,'PLANNING_NOT_CONFIGURED','Planning basket migration is pending.');
-    if(!preg_match('/^[a-zA-Z0-9_-]{1,100}$/D',$id))fail(422,'VALIDATION_ERROR','Invalid basket ID.');
-    require_traveler_profile($user,traveler_base_requirements());
+    if(!preg_match('/^[a-zA-Z0-9_-]{1,36}$/D',$id))fail(422,'VALIDATION_ERROR','Invalid basket ID.');
+    // Saving an editable plan is not checkout. Traveler documents are validated at booking/payment.
     $plan=planning_basket_plan($body['plan']??null);
     $home=decoded(db()->query('SELECT config_json FROM home_config WHERE id=1')->fetchColumn()?:'{}');
     $fee=$home['planningFee']??['amountMinor'=>2000,'currency'=>'EUR'];
