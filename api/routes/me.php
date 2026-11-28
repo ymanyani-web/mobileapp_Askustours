@@ -1,5 +1,12 @@
 <?php
 $u=user();
+if($path==='me/notifications'||$path==='me/notifications/read'){
+ require_once dirname(__DIR__).'/notifications.php';
+ if($path==='me/notifications'&&$method==='GET')out(notification_feed($u));
+ if($path==='me/notifications/read'&&$method==='POST'){$b=json_body();if(array_diff(array_keys($b),['ids'])||!is_array($b['ids']??null))fail(422,'VALIDATION_ERROR','Expected notification ids.');notification_mark_read($u,$b['ids']);$s=db()->prepare('SELECT * FROM users WHERE id=?');$s->execute([$u['id']]);out(notification_feed($s->fetch()));}
+ fail(405,'METHOD_NOT_ALLOWED','Unsupported notification action.');
+}
+
 if($path==='me/driver-requests'||str_starts_with($path,'me/driver-requests/')){require __DIR__.'/driver-requests.php';exit;}
 require_once dirname(__DIR__).'/planning-basket.php';
 if($method==='GET'&&$path==='me')out(public_user($u));

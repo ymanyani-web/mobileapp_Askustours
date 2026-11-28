@@ -19,7 +19,23 @@ function chauffeur_validate(array $b):array {
  return $b;
 }
 function chauffeur_current_state(array $p):string {if(!empty($p['reservationId'])){$s=db()->prepare('SELECT status FROM reservations WHERE id=?');$s->execute([$p['reservationId']]);$status=$s->fetchColumn();return match($status){'cancelled','declined'=>'cancelled','completed'=>'completed','accepted'=>'confirmed',default=>$p['workflow']};}return $p['workflow'];}
-function chauffeur_public(array $r):array{$p=chauffeur_payload($r);$p['workflow']=chauffeur_current_state($p);return ['id'=>$r['id'],'reference'=>'CH-'.strtoupper(substr(str_replace('-','',$r['id']),-12)),'status'=>$p['workflow'],'request'=>$p['request'],'proposal'=>$p['proposal']??null,'reservationId'=>$p['reservationId']??null,'revision'=>(int)$r['revision'],'createdAt'=>$r['created_at'],'updatedAt'=>$r['updated_at'],'paymentStatus'=>'notCollected'];}
+function chauffeur_proposal_expiry(string $departure,int $days,int $advanceDays=2,?int $now=null):int {
+ $now??=time();$service=strtotime($departure);
+ if($days<1||$days>30||$advanceDays<1||$advanceDays>30||$service===false)throw new DomainException('Indica vigencia y antelación entre 1 y 30 días.');
+ $expires=min($now+$days*86400,$service-$advanceDays*86400);
+ if($expires<=$now)throw new DomainException('El plazo de pago debe terminar antes del servicio. Reduce la antelación o revisa la fecha; no puede ser inferior a un día.');
+ return $expires;
+}
+function chauffeur_effective_proposal(array $p):?array {
+ if(empty($p['proposal']))return null;$proposal=$p['proposal'];$service=strtotime($p['request']['departure']??'');
+ if($service!==false)$proposal['expiresAt']=gmdate('c',min(strtotime($proposal['expiresAt'])?:0,$service-max(1,(int)($proposal['paymentAdvanceDays']??2))*86400));
+ return $proposal;
+}
+function chauffeur_cancellation_deadline(array $p):int {
+ $departure=strtotime($p['request']['departure']??'');if($departure===false)return 0;
+ return $departure-(empty($p['proposal'])?0:max(1,(int)($p['proposal']['cancellationAdvanceHours']??48))*3600);
+}
+function chauffeur_public(array $r):array{$p=chauffeur_payload($r);$p['workflow']=chauffeur_current_state($p);return ['id'=>$r['id'],'reference'=>'CH-'.strtoupper(substr(str_replace('-','',$r['id']),-12)),'status'=>$p['workflow'],'request'=>$p['request'],'proposal'=>chauffeur_effective_proposal($p),'reservationId'=>$p['reservationId']??null,'revision'=>(int)$r['revision'],'createdAt'=>$r['created_at'],'updatedAt'=>$r['updated_at'],'paymentStatus'=>'notCollected','cancellationDeadline'=>gmdate('c',chauffeur_cancellation_deadline($p)),'canCancel'=>in_array($p['workflow'],['new','in_review','proposal_sent','awaiting_acceptance','accepted'],true)&&time()<chauffeur_cancellation_deadline($p)];}
 function chauffeur_transition(string $from,string $to,bool $customer):bool {
  if($customer)return ($to==='accepted'&&in_array($from,['proposal_sent','awaiting_acceptance'],true))||($to==='cancelled'&&in_array($from,['new','in_review','proposal_sent','awaiting_acceptance','accepted'],true));
  return in_array($to,match($from){'new'=>['in_review','proposal_sent','cancelled'],'in_review'=>['proposal_sent','cancelled'],'proposal_sent'=>['proposal_sent','awaiting_acceptance','cancelled'],'awaiting_acceptance'=>['proposal_sent','cancelled'],'accepted'=>['confirmed','proposal_sent','cancelled'],'confirmed'=>['completed','cancelled'],default=>[]},true);
@@ -29,7 +45,7 @@ function chauffeur_transition(string $from,string $to,bool $customer):bool {
 function chauffeur_checkout_proposal(array $p,int $revision,int $expectedRevision,int $version):array {
  if($revision!==$expectedRevision)throw new DomainException('REVISION_CONFLICT');
  if(!in_array($p['workflow'],['proposal_sent','awaiting_acceptance','accepted'],true))throw new DomainException('INVALID_TRANSITION');
- $proposal=$p['proposal']??[];
+ $proposal=chauffeur_effective_proposal($p)??[];
  if(!$proposal||($proposal['version']??0)!==$version||strtotime($proposal['expiresAt']??'')<=time())throw new DomainException('PROPOSAL_EXPIRED');
  return ['proposal'=>$proposal,'paymentAvailable'=>false,'paymentStatus'=>'notCollected','unavailableReason'=>'REDSYS_NOT_CONFIGURED'];
 }
@@ -43,7 +59,9 @@ function chauffeur_admin_update(string $id,int $revision,string $to,array $propo
  if($to==='proposal_sent'){
   $price=(string)($proposal['amount']??'');if(!preg_match('/^[0-9]{1,7}(\.[0-9]{1,2})?$/D',$price))throw new DomainException('Introduce un precio válido en EUR.');$minor=(int)round((float)$price*100);$terms=trim((string)($proposal['terms']??''));$days=(int)($proposal['validDays']??0);
   if($minor<1||$minor>100000000||$terms===''||mb_strlen($terms)>5000||$days<1||$days>30)throw new DomainException('Completa el precio, condiciones y vigencia (1–30 días).');
-  $p['proposal']=['amountMinor'=>$minor,'currency'=>'EUR','terms'=>$terms,'expiresAt'=>gmdate('c',time()+$days*86400),'version'=>(int)($p['proposal']['version']??0)+1,'sentAt'=>gmdate('c')];unset($p['acceptance']);
+  $cancelHours=(int)($proposal['cancellationAdvanceHours']??48);if(!in_array($cancelHours,[6,12,24,48],true))throw new DomainException('Elige cancelación con 6, 12, 24 o 48 horas de antelación.');
+  $advance=(int)($proposal['paymentAdvanceDays']??2);$expiry=chauffeur_proposal_expiry($p['request']['departure'],$days,$advance);
+  $p['proposal']=['cancellationAdvanceHours'=>$cancelHours,'paymentAdvanceDays'=>$advance,'amountMinor'=>$minor,'currency'=>'EUR','terms'=>$terms,'expiresAt'=>gmdate('c',$expiry),'version'=>(int)($p['proposal']['version']??0)+1,'sentAt'=>gmdate('c')];unset($p['acceptance']);
  }
  if($to==='confirmed'){
   require_once __DIR__.'/account_controls.php';require_once __DIR__.'/partner_registration.php';
