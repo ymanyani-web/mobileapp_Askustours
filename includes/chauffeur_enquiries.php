@@ -22,7 +22,16 @@ function chauffeur_current_state(array $p):string {if(!empty($p['reservationId']
 function chauffeur_public(array $r):array{$p=chauffeur_payload($r);$p['workflow']=chauffeur_current_state($p);return ['id'=>$r['id'],'reference'=>'CH-'.strtoupper(substr(str_replace('-','',$r['id']),-12)),'status'=>$p['workflow'],'request'=>$p['request'],'proposal'=>$p['proposal']??null,'reservationId'=>$p['reservationId']??null,'revision'=>(int)$r['revision'],'createdAt'=>$r['created_at'],'updatedAt'=>$r['updated_at'],'paymentStatus'=>'notCollected'];}
 function chauffeur_transition(string $from,string $to,bool $customer):bool {
  if($customer)return ($to==='accepted'&&in_array($from,['proposal_sent','awaiting_acceptance'],true))||($to==='cancelled'&&in_array($from,['new','in_review','proposal_sent','awaiting_acceptance','accepted'],true));
- return in_array($to,match($from){'new'=>['in_review','cancelled'],'in_review'=>['proposal_sent','cancelled'],'proposal_sent'=>['proposal_sent','awaiting_acceptance','cancelled'],'awaiting_acceptance'=>['proposal_sent','cancelled'],'accepted'=>['confirmed','proposal_sent','cancelled'],'confirmed'=>['completed','cancelled'],default=>[]},true);
+ return in_array($to,match($from){'new'=>['in_review','proposal_sent','cancelled'],'in_review'=>['proposal_sent','cancelled'],'proposal_sent'=>['proposal_sent','awaiting_acceptance','cancelled'],'awaiting_acceptance'=>['proposal_sent','cancelled'],'accepted'=>['confirmed','proposal_sent','cancelled'],'confirmed'=>['completed','cancelled'],default=>[]},true);
+}
+// Read-only checkout: never accepts, confirms or collects money. A future Redsys
+// payment/callback must revalidate inventory and the exact proposal atomically.
+function chauffeur_checkout_proposal(array $p,int $revision,int $expectedRevision,int $version):array {
+ if($revision!==$expectedRevision)throw new DomainException('REVISION_CONFLICT');
+ if(!in_array($p['workflow'],['proposal_sent','awaiting_acceptance','accepted'],true))throw new DomainException('INVALID_TRANSITION');
+ $proposal=$p['proposal']??[];
+ if(!$proposal||($proposal['version']??0)!==$version||strtotime($proposal['expiresAt']??'')<=time())throw new DomainException('PROPOSAL_EXPIRED');
+ return ['proposal'=>$proposal,'paymentAvailable'=>false,'paymentStatus'=>'notCollected','unavailableReason'=>'REDSYS_NOT_CONFIGURED'];
 }
 function chauffeur_load(string $id,?string $owner=null,bool $lock=false):?array{$s=db()->prepare("SELECT * FROM trip_requests WHERE id=? AND JSON_UNQUOTE(JSON_EXTRACT(answers_json,'$.requestType'))='chauffeur'".($owner!==null?' AND user_id=?':'').($lock?' FOR UPDATE':''));$s->execute($owner!==null?[$id,$owner]:[$id]);return $s->fetch()?:null;}
 function chauffeur_store(array $row,array $p):void{$status=match($p['workflow']){'new'=>'submitted','in_review'=>'in_review','proposal_sent','awaiting_acceptance','accepted','confirmed'=>'proposal_ready',default=>'closed'};db()->prepare('UPDATE trip_requests SET status=?,answers_json=?,revision=revision+1 WHERE id=?')->execute([$status,chauffeur_json($p),$row['id']]);}

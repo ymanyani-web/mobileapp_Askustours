@@ -1,0 +1,1 @@
+document.querySelectorAll('[data-confirm-cancel]').forEach(form=>form.addEventListener('submit',event=>{if(!window.confirm('¿Cancelar esta solicitud? El cliente verá que está cancelada.'))event.preventDefault();}));

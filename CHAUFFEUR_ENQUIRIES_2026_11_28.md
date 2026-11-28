@@ -25,3 +25,13 @@ reservations.php enlaza a driver-requests.php. Filtros independientes, datos del
 - Pruebas Flutter del formulario RTL a 320 px, reutilización del perfil y ausencia de éxito cuando falla el servidor.
 
 No se han enviado solicitudes de prueba con cuentas reales de producción ni contratado servicios externos. No hay integración Redsys activa.
+
+
+## Propuestas con acceso directo al pago — 2026-11-28
+La app actual sustituye Aceptar propuesta por Continuar al pago. No envía un PATCH accepted y no pide una segunda confirmación de la agencia. El GET autenticado /me/driver-requests/{id}/checkout?revision=N&proposalVersion=N es de solo lectura: exige propietario, móvil verificado, datos del viajero completos, estado abierto y propuesta vigente con revisión/versión exactas. Devuelve reference, requestId, proposal, paymentAvailable:false, paymentStatus:notCollected, unavailableReason:REDSYS_NOT_CONFIGURED. No crea una reserva ni cobra.
+
+Redsys sigue sin integrar por decisión del titular; no se admiten datos de tarjeta ni se devuelve una URL de pago ficticia. Su integración futura debe revalidar servicio, vehículo, disponibilidad/capacidad, perfil/documentación y condiciones comerciales en servidor, crear una orden idempotente y confirmar exclusivamente mediante notificación de pago autenticada. No conectar un simple clic cliente a confirmed/paid.
+
+Se conserva PATCH accepted y la confirmación administrativa exclusivamente por compatibilidad con versiones antiguas. El panel oculta ese flujo salvo en aceptaciones históricas. Administración puede enviar propuesta desde new o in_review; nuevas propuestas invalidan versiones previas. Listado paginado de 25, búsqueda, cuatro grupos con contadores y detalle separado. No hay migración SQL ni cambios en Firebase, OTP o SMTP.
+
+Validación: 37 comprobaciones PHP de política; 18 comprobaciones HTTP sobre clientes sintéticos y MariaDB local, incluyendo dueño, caducidad/revisión, ausencia de mutaciones y POST no admitido. Siete pruebas Flutter del flujo de chófer: resumen de pago sin aceptación/cobro, propuesta caducada y verificación de móvil reutilizada. Revisión visual local de listado y detalle.

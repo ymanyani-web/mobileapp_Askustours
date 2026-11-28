@@ -15,6 +15,14 @@ if($path==='me/driver-requests'&&$method==='POST'){
   db()->prepare("INSERT INTO trip_requests(id,user_id,status,answers_json,submitted_at) VALUES(?,?,'submitted',?,UTC_TIMESTAMP())")->execute([$id,$u['id'],chauffeur_json($p)]);$response=chauffeur_public(chauffeur_load($id,$u['id']));store_idempotency($u['id'],'chauffeur-enquiry',$key,$b,201,$response);chauffeur_audit(null,$id,'','new');db()->commit();out($response,201);
  }catch(Throwable $e){if(db()->inTransaction())db()->rollBack();throw $e;}
 }
+if($method==='GET'&&preg_match('#^me/driver-requests/([a-f0-9-]{36})/checkout$#D',$path,$match)){
+ $row=chauffeur_load($match[1],$u['id']);if(!$row)fail(404,'NOT_FOUND','Request not found.');
+ if(!contact_verified($u,'phone'))fail(403,'PHONE_VERIFICATION_REQUIRED','Verify your mobile number before checkout.');
+ require_traveler_profile($u,traveler_base_requirements());
+ $p=chauffeur_payload($row);$p['workflow']=chauffeur_current_state($p);
+ try{$checkout=chauffeur_checkout_proposal($p,(int)$row['revision'],(int)($_GET['revision']??0),(int)($_GET['proposalVersion']??0));}catch(DomainException $e){fail(409,$e->getMessage(),'Reload the proposal before checkout.');}
+ out(['requestId'=>$row['id'],'reference'=>chauffeur_public($row)['reference'],...$checkout]);
+}
 if(preg_match('#^me/driver-requests/([a-f0-9-]{36})$#D',$path,$match)){
  if($method==='GET'){$row=chauffeur_load($match[1],$u['id']);if(!$row)fail(404,'NOT_FOUND','Request not found.');out(chauffeur_public($row));}
  if($method==='PATCH'){
