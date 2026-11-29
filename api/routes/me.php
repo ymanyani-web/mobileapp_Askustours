@@ -1,9 +1,9 @@
 <?php
 $u=user();
-if($path==='me/notifications'||$path==='me/notifications/read'){
+if(in_array($path,['me/notifications','me/notifications/read','me/notifications/dismiss'],true)){
  require_once dirname(__DIR__).'/notifications.php';
  if($path==='me/notifications'&&$method==='GET')out(notification_feed($u));
- if($path==='me/notifications/read'&&$method==='POST'){$b=json_body();if(array_diff(array_keys($b),['ids'])||!is_array($b['ids']??null))fail(422,'VALIDATION_ERROR','Expected notification ids.');notification_mark_read($u,$b['ids']);$s=db()->prepare('SELECT * FROM users WHERE id=?');$s->execute([$u['id']]);out(notification_feed($s->fetch()));}
+ if(in_array($path,['me/notifications/read','me/notifications/dismiss'],true)&&$method==='POST'){$b=json_body();if(array_diff(array_keys($b),['ids'])||!is_array($b['ids']??null))fail(422,'VALIDATION_ERROR','Expected notification ids.');notification_mark_read($u,$b['ids'],$path==='me/notifications/dismiss');$s=db()->prepare('SELECT * FROM users WHERE id=?');$s->execute([$u['id']]);out(notification_feed($s->fetch()));}
  fail(405,'METHOD_NOT_ALLOWED','Unsupported notification action.');
 }
 

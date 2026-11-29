@@ -16,13 +16,18 @@ function notification_events(array $u):array {
  usort($items,fn($a,$b)=>strcmp($b['createdAt']??'',$a['createdAt']??'')?:strcmp($a['id'],$b['id']));return array_slice($items,0,100);
 }
 function notification_feed(array $u):array {
- $read=array_fill_keys((array)(decoded($u['profile_json'])['_notificationReadIds']??[]),true);$items=notification_events($u);$count=0;
+ $profile=decoded($u['profile_json']);$read=array_fill_keys((array)($profile['_notificationReadIds']??[]),true);$hidden=array_fill_keys((array)($profile['_notificationDismissedIds']??[]),true);$items=array_values(array_filter(notification_events($u),fn($item)=>!isset($hidden[$item['id']])));$count=0;
  foreach($items as &$item){$item['read']=isset($read[$item['id']]);if(!$item['read'])$count++;}unset($item);
  return ['items'=>$items,'unreadCount'=>$count];
 }
-function notification_mark_read(array $u,array $ids):void {
+function notification_mark_read(array $u,array $ids,bool $dismiss=false):void {
+ $receipt=$dismiss ? '_notificationDismissedIds' : '_notificationReadIds';
  if(count($ids)>100||array_filter($ids,fn($id)=>!is_string($id)||!preg_match('/^[a-f0-9]{64}$/D',$id)))fail(422,'VALIDATION_ERROR','Invalid notification IDs.');
  $known=array_column(notification_events($u),'id');if(array_diff($ids,$known))fail(404,'NOT_FOUND','Notification not found.');
- db()->beginTransaction();try{$s=db()->prepare('SELECT profile_json FROM users WHERE id=? FOR UPDATE');$s->execute([$u['id']]);$p=decoded($s->fetchColumn());$read=array_slice(array_values(array_unique([...(array)($p['_notificationReadIds']??[]),...$ids])),-500);
- db()->prepare("UPDATE users SET profile_json=JSON_SET(profile_json,'$._notificationReadIds',JSON_EXTRACT(?, '$')) WHERE id=?")->execute([encoded($read),$u['id']]);db()->commit();}catch(Throwable $e){if(db()->inTransaction())db()->rollBack();throw $e;}
+ db()->beginTransaction();try{
+  $s=db()->prepare('SELECT profile_json FROM users WHERE id=? FOR UPDATE');$s->execute([$u['id']]);$p=decoded($s->fetchColumn());
+  $read=array_slice(array_values(array_unique([...(array)($p[$receipt]??[]),...$ids])),-500);
+  db()->prepare("UPDATE users SET profile_json=JSON_SET(profile_json,?,JSON_EXTRACT(?, '$')) WHERE id=?")->execute(['$.'.$receipt,encoded($read),$u['id']]);
+  db()->commit();
+ }catch(Throwable $e){if(db()->inTransaction())db()->rollBack();throw $e;}
 }
