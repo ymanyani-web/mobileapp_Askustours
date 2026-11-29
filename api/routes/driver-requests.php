@@ -1,5 +1,6 @@
 <?php
 require_once dirname(__DIR__,2).'/includes/chauffeur_enquiries.php';
+chauffeur_ensure_references();
 if($u['role']!=='customer')fail(403,'FORBIDDEN','Customer account required.');
 if($path==='me/driver-requests'&&$method==='GET'){
  $max=limit();$cursor=cursor_value('driver-requests');$where="user_id=? AND JSON_UNQUOTE(JSON_EXTRACT(answers_json,'$.requestType'))='chauffeur'";$params=[$u['id']];if($cursor){$where.=' AND (created_at<? OR (created_at=? AND id<?))';array_push($params,$cursor['sort'],$cursor['sort'],$cursor['id']);}

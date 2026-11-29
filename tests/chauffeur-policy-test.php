@@ -19,7 +19,7 @@ $p['proposal']['expiresAt']=gmdate('c',time()-1);check(rejects(fn()=>chauffeur_c
 $p['proposal']['expiresAt']=gmdate('c',time()+3600);$p['workflow']='cancelled';check(rejects(fn()=>chauffeur_checkout_proposal($p,4,4,2)));
 $now=1700000000;$departure=gmdate('c',$now+10*86400);
 check(chauffeur_proposal_expiry($departure,30,2,$now)===$now+8*86400);
-check(chauffeur_proposal_expiry($departure,1,2,$now)===$now+86400);
+check(chauffeur_proposal_expiry($departure,1,2,$now)===$now+8*86400);
 check(rejects(fn()=>chauffeur_proposal_expiry(gmdate('c',$now+86400),7,2,$now)));
 check(rejects(fn()=>chauffeur_proposal_expiry($departure,7,0,$now)));
 foreach([6,12,24,48] as $hours){$p=['request'=>['departure'=>$departure],'proposal'=>['cancellationAdvanceHours'=>$hours,'paymentAdvanceDays'=>2,'expiresAt'=>gmdate('c',$now+20*86400)]];check(chauffeur_cancellation_deadline($p)===$now+10*86400-$hours*3600);check(strtotime(chauffeur_effective_proposal($p)['expiresAt'])===$now+8*86400);}

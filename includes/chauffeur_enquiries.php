@@ -22,7 +22,7 @@ function chauffeur_current_state(array $p):string {if(!empty($p['reservationId']
 function chauffeur_proposal_expiry(string $departure,int $days,int $advanceDays=2,?int $now=null):int {
  $now??=time();$service=strtotime($departure);
  if($days<1||$days>30||$advanceDays<1||$advanceDays>30||$service===false)throw new DomainException('Indica vigencia y antelación entre 1 y 30 días.');
- $expires=min($now+$days*86400,$service-$advanceDays*86400);
+ $expires=$service-$advanceDays*86400;
  if($expires<=$now)throw new DomainException('El plazo de pago debe terminar antes del servicio. Reduce la antelación o revisa la fecha; no puede ser inferior a un día.');
  return $expires;
 }
@@ -35,7 +35,7 @@ function chauffeur_cancellation_deadline(array $p):int {
  $departure=strtotime($p['request']['departure']??'');if($departure===false)return 0;
  return $departure-(empty($p['proposal'])?0:max(1,(int)($p['proposal']['cancellationAdvanceHours']??48))*3600);
 }
-function chauffeur_public(array $r):array{$p=chauffeur_payload($r);$p['workflow']=chauffeur_current_state($p);return ['id'=>$r['id'],'reference'=>'CH-'.strtoupper(substr(str_replace('-','',$r['id']),-12)),'status'=>$p['workflow'],'request'=>$p['request'],'proposal'=>chauffeur_effective_proposal($p),'reservationId'=>$p['reservationId']??null,'revision'=>(int)$r['revision'],'createdAt'=>$r['created_at'],'updatedAt'=>$r['updated_at'],'paymentStatus'=>'notCollected','cancellationDeadline'=>gmdate('c',chauffeur_cancellation_deadline($p)),'canCancel'=>in_array($p['workflow'],['new','in_review','proposal_sent','awaiting_acceptance','accepted'],true)&&time()<chauffeur_cancellation_deadline($p)];}
+function chauffeur_public(array $r):array{$p=chauffeur_payload($r);$p['workflow']=chauffeur_current_state($p);return ['id'=>$r['id'],'reference'=>chauffeur_reference($r['id']),'status'=>$p['workflow'],'request'=>$p['request'],'proposal'=>chauffeur_effective_proposal($p),'reservationId'=>$p['reservationId']??null,'revision'=>(int)$r['revision'],'createdAt'=>$r['created_at'],'updatedAt'=>$r['updated_at'],'paymentStatus'=>'notCollected','cancellationDeadline'=>gmdate('c',chauffeur_cancellation_deadline($p)),'canCancel'=>in_array($p['workflow'],['new','in_review','proposal_sent','awaiting_acceptance','accepted'],true)&&time()<chauffeur_cancellation_deadline($p)];}
 function chauffeur_transition(string $from,string $to,bool $customer):bool {
  if($customer)return ($to==='accepted'&&in_array($from,['proposal_sent','awaiting_acceptance'],true))||($to==='cancelled'&&in_array($from,['new','in_review','proposal_sent','awaiting_acceptance','accepted'],true));
  return in_array($to,match($from){'new'=>['in_review','proposal_sent','cancelled'],'in_review'=>['proposal_sent','cancelled'],'proposal_sent'=>['proposal_sent','awaiting_acceptance','cancelled'],'awaiting_acceptance'=>['proposal_sent','cancelled'],'accepted'=>['confirmed','proposal_sent','cancelled'],'confirmed'=>['completed','cancelled'],default=>[]},true);
@@ -57,8 +57,8 @@ function chauffeur_admin_update(string $id,int $revision,string $to,array $propo
  $row=chauffeur_load($id,null,true);if(!$row||(int)$row['revision']!==$revision)throw new DomainException('La solicitud ha cambiado. Recarga antes de continuar.');
  $p=chauffeur_payload($row);$p['workflow']=chauffeur_current_state($p);$from=$p['workflow'];if(!chauffeur_transition($from,$to,false))throw new DomainException('Transición no permitida.');
  if($to==='proposal_sent'){
-  $price=(string)($proposal['amount']??'');if(!preg_match('/^[0-9]{1,7}(\.[0-9]{1,2})?$/D',$price))throw new DomainException('Introduce un precio válido en EUR.');$minor=(int)round((float)$price*100);$terms=trim((string)($proposal['terms']??''));$days=(int)($proposal['validDays']??0);
-  if($minor<1||$minor>100000000||$terms===''||mb_strlen($terms)>5000||$days<1||$days>30)throw new DomainException('Completa el precio, condiciones y vigencia (1–30 días).');
+  $price=(string)($proposal['amount']??'');if(!preg_match('/^[0-9]{1,7}(\.[0-9]{1,2})?$/D',$price))throw new DomainException('Introduce un precio válido en EUR.');$minor=(int)round((float)$price*100);$terms=trim((string)($proposal['terms']??''));$days=30;
+  if($minor<1||$minor>100000000||$terms===''||mb_strlen($terms)>5000)throw new DomainException('Completa el precio y las condiciones.');
   $cancelHours=filter_var($proposal['cancellationAdvanceHours']??48,FILTER_VALIDATE_INT);if(!in_array($cancelHours,[6,12,24,48],true))throw new DomainException('Elige cancelación con 6, 12, 24 o 48 horas de antelación.');
   $advance=filter_var($proposal['paymentAdvanceDays']??2,FILTER_VALIDATE_INT);if($advance===false)throw new DomainException('Indica una antelación de pago válida.');$expiry=chauffeur_proposal_expiry($p['request']['departure'],$days,$advance);
   $p['proposal']=['cancellationAdvanceHours'=>$cancelHours,'paymentAdvanceDays'=>$advance,'amountMinor'=>$minor,'currency'=>'EUR','terms'=>$terms,'expiresAt'=>gmdate('c',$expiry),'version'=>(int)($p['proposal']['version']??0)+1,'sentAt'=>gmdate('c')];unset($p['acceptance']);
@@ -82,4 +82,19 @@ function chauffeur_admin_update(string $id,int $revision,string $to,array $propo
  if(in_array($to,['completed','cancelled'],true)&&!empty($p['reservationId']))db()->prepare('UPDATE reservations SET status=?,version=version+1 WHERE id=?')->execute([$to,$p['reservationId']]);
  $p['workflow']=$to;chauffeur_store($row,$p);chauffeur_audit($actor,$id,$from,$to);db()->commit();
  }catch(Throwable $e){if(db()->inTransaction())db()->rollBack();throw $e;}
+}
+
+function chauffeur_reference(string $id):string {
+ $q=db()->prepare('SELECT number FROM chauffeur_references WHERE request_id=?');$q->execute([$id]);$number=$q->fetchColumn();
+ if($number!==false)return 'CH-'.str_pad((string)$number,6,'0',STR_PAD_LEFT);
+ db()->prepare('INSERT INTO chauffeur_references(request_id) VALUES(?) ON DUPLICATE KEY UPDATE number=LAST_INSERT_ID(number)')->execute([$id]);
+ return 'CH-'.str_pad((string)db()->lastInsertId(),6,'0',STR_PAD_LEFT);
+}
+
+// Additive initialization before request transactions; never alters existing requests.
+function chauffeur_ensure_references():void {
+ try{db()->query('SELECT number FROM chauffeur_references LIMIT 0');return;}
+ catch(PDOException $e){if(($e->errorInfo[0]??'')!=='42S02')throw $e;}
+ if(db()->inTransaction())throw new RuntimeException('Reference migration must run before the transaction.');
+ foreach(explode(';',file_get_contents(dirname(__DIR__).'/database/migration_2026_11_29_chauffeur_references.sql')) as $sql)if(trim($sql))db()->exec($sql);
 }

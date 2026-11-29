@@ -12,7 +12,7 @@ function validate_traveler_extra(mixed $raw):array {
     if(!empty($raw['documentIssueDate'])&&!empty($raw['documentExpiryDate'])&&$raw['documentExpiryDate']<=$raw['documentIssueDate'])fail(422,'VALIDATION_ERROR','Document expiry must follow issue.');
     return $raw;
 }
-function traveler_base_requirements():array{return ['firstName','lastName','birthDate','gender','nationality','phone','email','address','city','postalCode','region','country'];}
+function traveler_base_requirements():array{return ['firstName','lastName','birthDate','phone','email','address','city','postalCode','region','country'];}
 function traveler_requirements(array $service):array {
     $allowed=array_merge(['firstName','lastName','phone','email','address','city','postalCode','country'],traveler_extra_fields());
     $extra=is_array($service['travelerRequirements']??null)?array_values(array_intersect(array_filter($service['travelerRequirements'],'is_string'),$allowed)):[];
